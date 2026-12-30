@@ -1,0 +1,139 @@
+[Azure ML 서브넷 아웃바운드 허용 정책]
+
+- NSG는 서비스 태그, UTM은 FQDN 기준으로 등록
+- UTM 경유 트래픽은 NSG와 UTM 양쪽 모두 허용 필요
+- UDR: 0.0.0.0/0 다음 홉을 Internet에서 UTM 사설 IP로 변경
+
+
+==================================================
+1. NSG 허용 (아웃바운드, 서비스 태그)
+==================================================
+
+(1) 필수
+- AzureActiveDirectory : TCP 80, 443
+- AzureMachineLearning : TCP 443, 8787, 18881 / UDP 5831
+- BatchNodeManagement.<리전> : 443
+- AzureResourceManager : TCP 443
+- Storage.<리전> : TCP 443 (Storage 방화벽 사용 시 445 추가)
+- AzureFrontDoor.FrontEnd : TCP 443
+- AzureFrontDoor.FirstParty : TCP 443
+- MicrosoftContainerRegistry : TCP 443
+- Internet : TCP 443 (VS Code 사용으로 필요, FQDN 통제는 UTM에서 수행)
+
+(2) 해당 시 추가
+- VirtualNetwork : TCP 443 (Private Endpoint 사용 시)
+- AzureMonitor : TCP 443 (Azure Monitor를 별도로 보호하지 않는 경우)
+- AzureContainerRegistry.<리전> : TCP 443 (ACR 사용 시)
+- AzureKeyVault.<리전> : TCP 443 (hbi_workspace 옵션 사용 시)
+
+(3) 차단
+- Internet : 전체 포트 거부
+- 우선순위 번호는 허용 규칙보다 크게 설정 (예: 허용 100, 차단 4000)
+
+
+==================================================
+2. UTM 허용 (FQDN)
+==================================================
+
+(1) 필수
+
+[Entra ID] TCP 80, 443
+- login.microsoftonline.com
+
+[ARM / Graph] TCP 443
+- management.azure.com
+- graph.microsoft.com
+- graph.windows.net
+
+[ML Studio / API] TCP 443
+- ml.azure.com
+- *.azureml.ms
+- *.azureml.net
+- *.modelmanagement.azureml.net
+
+[노트북] TCP 443
+- *.notebooks.azure.net
+- *.aznbcontent.net
+
+[컴퓨트 인스턴스]
+- *.instances.azureml.net : TCP 443
+- *.instances.azureml.ms : TCP 443, 8787, 18881
+- <리전>.tundra.azureml.ms : UDP 5831
+- *.tundra.<리전>.api.azureml.ms : UDP 5831
+
+[Azure Batch] 443
+- *.<리전>.batch.azure.com
+- *.<리전>.service.batch.azure.com
+
+[MS 관리 스토리지] TCP 443
+- *.blob.core.windows.net
+- *.table.core.windows.net
+- *.queue.core.windows.net
+
+[당사 스토리지]
+- <계정명>.blob.core.windows.net : TCP 443
+- <계정명>.dfs.core.windows.net : TCP 443
+- <계정명>.file.core.windows.net : TCP 443, 445
+
+[MS 컨테이너 이미지] TCP 443
+- mcr.microsoft.com
+- *.data.mcr.microsoft.com
+
+[VS Code] TCP 443
+- update.code.visualstudio.com
+- *.vo.msecnd.net
+- marketplace.visualstudio.com
+- vscode.blob.core.windows.net
+- *.gallerycdn.vsassets.io
+
+(2) 해당 시 추가 (모두 TCP 443)
+
+[Azure Monitor를 별도로 보호하지 않는 경우]
+- dc.applicationinsights.azure.com
+- dc.applicationinsights.microsoft.com
+- dc.services.visualstudio.com
+- *.in.applicationinsights.azure.com
+
+[ACR 사용 시]
+- <ACR명>.azurecr.io
+- <ACR명>.<리전>.data.azurecr.io
+
+[hbi_workspace 옵션 사용 시]
+- *.vault.azure.net
+
+[공용 Python 패키지 사용 시]
+- pypi.org
+- *.pythonhosted.org
+- anaconda.com
+- *.anaconda.com
+- *.anaconda.org
+- pytorch.org
+- *.pytorch.org
+- *.tensorflow.org
+
+[RStudio 사용 시]
+- ghcr.io
+- pkg-containers.githubusercontent.com
+- cloud.r-project.org
+
+
+==================================================
+3. 확인 필요 사항
+==================================================
+
+- VS Code 포트 8704~8710: MS에서 전체 허용을 안내했으나
+  방향과 목적지가 없어 추가 확인 후 등록
+- NSG의 Internet TCP 443 허용: 당초 계획(Internet 전체 차단)과
+  달라지므로 보안 부서 협의 필요
+- 공용 IP를 사용하는 컴퓨트가 있는 경우: 인바운드 TCP 44224 허용
+  (출발지 AzureMachineLearning) 및 AzureMachineLearning 태그의
+  다음 홉을 Internet으로 지정하는 UDR 추가 필요
+- UTM에서 컴퓨트 인스턴스로의 WebSocket 통신 허용 필요
+  (차단 시 Jupyter 노트북 사용 불가)
+- UTM 등록 전 워크스페이스별 REST API 조회 결과와 대조
+- Kubernetes 컴퓨트 사용 시 MS 문서의 별도 시나리오 확인
+
+
+[참고 문서]
+https://learn.microsoft.com/ko-kr/azure/machine-learning/how-to-access-azureml-behind-firewall?view=azureml-api-2
+https://learn.microsoft.com/ko-kr/azure/virtual-network/service-tags-overview
